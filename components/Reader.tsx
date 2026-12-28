@@ -56,6 +56,8 @@ export function Reader() {
   const contentKey = `${book?.id}:${chapterIndex}:${lang}:${size}:${shown.filter((p) => !p.waiting).length}:${mode === 'mark' ? mark : ''}`;
   const pages = usePages(sheet, flow, contentKey);
   const { show } = pages;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
 
   const openBook = useCallback(
     async (next: Book) => {
@@ -110,7 +112,11 @@ export function Reader() {
     let live = true;
     (async () => {
       try {
-        for (let n = place; n < Math.min(place + 8, chapter.end); n++) {
+        // What comes next first, then anything earlier that shares the page.
+        const { first } = pagesRef.current.onPage(pagesRef.current.page);
+        const next = Array.from({ length: Math.min(8, chapter.end - place) }, (_, i) => place + i);
+        const earlier = first >= 0 && first < place ? Array.from({ length: place - first }, (_, i) => first + i) : [];
+        for (const n of [...next, ...earlier]) {
           const text = await translated(book, lang, n);
           if (!live) return;
           setTexts((t) => (t[n] === text ? t : { ...t, [n]: text }));
@@ -150,10 +156,10 @@ export function Reader() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (open || (e.target as HTMLElement).closest('input,button')) {
-        if (e.key === 'Escape') setOpen(null);
-        return;
-      }
+      if (e.key === 'Escape') setOpen(null);
+      const on = e.target as HTMLElement;
+      // Space presses a focused button; the arrow keys always turn the page.
+      if (open || on.closest('input') || (e.key === ' ' && on.closest('button'))) return;
       if (['ArrowRight', 'PageDown', ' '].includes(e.key)) turn(1);
       else if (['ArrowLeft', 'PageUp'].includes(e.key)) turn(-1);
       else return;

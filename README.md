@@ -2,27 +2,57 @@
 
 A reading app where the book comes first, and AI helps only when you ask.
 
-> Early stage: the design is set and the build is starting. The features below are planned, not finished.
+It opens on the paragraph where you stopped. You can read, listen, switch language without losing your place, and talk about the book without hearing what comes next.
 
-## What it will do
+## What works now
 
-- **Read or listen.** Follow the text yourself or have it read aloud, and switch language without losing your place.
-- **Talk about the book.** Mark how far you have read, then ask questions aloud. The AI is given only the text up to your mark, to avoid spoilers.
-- **See a scene.** Open a key moment as a short comic from a small mark in the margin.
-- **Connect it to the world.** Follow a sourced link when a chapter relates to something real.
-- **Remember it.** Answer one question at the end of a chapter, and get a short recap when you return.
+- **Your own book.** Open an EPUB, a PDF with selectable text, or a text file. It is read in the browser and stays on your device.
+- **Listen.** The book is read aloud with the current paragraph highlighted.
+- **Change language** in the middle of a page: English, Hindi, Marathi, Tamil, Telugu or Gujarati. Narration carries on from the same paragraph.
+- **Talk about the book.** Tap the mic and the app draws a "Read till here" line. Confirm it or move it, and only then does the mic open.
 
-## Design rules
+Planned next: a spoken question at the end of a chapter, comics for key scenes, and sourced links to the real world.
 
-1. The page belongs to the book. Everything else stays folded away until you open it.
-2. Nothing interrupts you while you read.
-3. Nothing should reveal what comes after your mark.
+## How it avoids spoilers
 
-## Planned stack
+1. The line is a filter, not a request. Text after it is never sent, so the AI cannot quote it. See `lib/gate.ts`.
+2. The AI is told to use only those pages, and is not told the book's title.
+3. A second model scores each answer against the same pages. An answer that looks ahead, is not supported, or could not be checked is not shown.
+4. If you move the line back, earlier answers given beyond it are left out of the conversation.
 
-- Next.js and TypeScript, as a web app designed for iPad first
-- [Sarvam AI](https://docs.sarvam.ai) for speech, narration, translation and conversation in Indian languages
+A well-known book can still be recognised from its text, which is why step 3 exists. It is a strong filter, not a guarantee.
 
-## Books and keys
+## Sarvam models
 
-Books and API keys are kept out of this repository. Bring your own book file, and copy `.env.example` to `.env.local` to add your key.
+| Job | Model |
+|---|---|
+| Translate the book, keeping names consistent | `sarvam-105b` |
+| Read aloud | `bulbul:v4-flash` |
+| Hear your question, in mixed languages | `saaras:v4` |
+| Talk about the book | `sarvam-105b-conversations` |
+| Check answers for spoilers | `sarvam-prism` |
+
+Translations and sound are stored on the device, so nothing is paid for twice.
+
+## Run it
+
+You need Node 20.9 or later and a [Sarvam API key](https://docs.sarvam.ai).
+
+```sh
+npm install
+cp .env.example .env.local   # then add your key
+npm run dev
+```
+
+Open http://localhost:3000. The reader works without a key; listening, translation and talking need one.
+
+To try it on an iPad on the same Wi-Fi, the mic needs https: run `npm run dev -- --experimental-https -H 0.0.0.0` and open `https://<your computer's address>:3000`.
+
+```sh
+npm test                 # the spoiler gate, book import and text handling
+npm run check:sarvam     # the real services, with 20 questions that fish for spoilers
+```
+
+## Privacy
+
+Books and keys are kept out of this repository. The key stays on the server. The parts of a book being translated, read aloud or discussed are sent to Sarvam; the book file is not.
