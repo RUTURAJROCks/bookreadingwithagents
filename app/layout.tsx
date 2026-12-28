@@ -6,6 +6,7 @@ import '@fontsource/tiro-devanagari-hindi/400.css';
 import '@fontsource/tiro-tamil/400.css';
 import '@fontsource/tiro-telugu/400.css';
 import '@fontsource/noto-serif-gujarati/400.css';
+import { AccessForm } from '@/components/AccessForm';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -27,7 +28,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <AccessForm />
+      </body>
     </html>
   );
 }

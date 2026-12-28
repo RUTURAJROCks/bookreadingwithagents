@@ -4,14 +4,38 @@ import { LANGUAGES, type Lang } from './languages';
 import { saved } from './store';
 
 const MESSAGES: Record<string, string> = {
-  'no-key': 'This needs a Sarvam key. Add SARVAM_API_KEY to .env.local and restart.',
+  'no-key': 'This needs a Sarvam key. Set SARVAM_API_KEY where the app runs, then restart or redeploy it.',
   'bad-key': 'Sarvam did not accept the key.',
   'no-credit': 'The Sarvam account is out of credit.',
   busy: 'Sarvam is busy. Try again in a moment.',
+  'no-access-code': 'Set ACCESS_CODE (8 characters or more) where the app runs, then redeploy it.',
+  locked: 'This needs the access code.',
   offline: 'You seem to be offline. The book still works.',
 };
 
-async function post(path: string, body: object | FormData): Promise<Response> {
+export class RequestError extends Error {
+  /** What Sarvam said, for the /check page. */
+  detail = '';
+}
+
+let askForCode: (() => Promise<boolean>) | null = null;
+/** The access code form registers here, and is shown the first time a request needs the code. */
+export function onLocked(ask: typeof askForCode) {
+  askForCode = ask;
+}
+
+export async function unlock(code: string): Promise<string | null> {
+  const res = await fetch('/api/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  }).catch(() => null);
+  if (res?.ok) return null;
+  if (!res) return MESSAGES.offline;
+  return res.status === 401 ? 'That code is not right.' : MESSAGES['no-access-code'];
+}
+
+export async function post(path: string, body: object | FormData, retry = true): Promise<Response> {
   const form = body instanceof FormData;
   const res = await fetch(path, {
     method: 'POST',
@@ -21,8 +45,11 @@ async function post(path: string, body: object | FormData): Promise<Response> {
     throw new Error(MESSAGES.offline);
   });
   if (res.ok) return res;
-  const { error } = await res.json().catch(() => ({ error: '' }));
-  throw new Error(MESSAGES[error] ?? 'That did not work. Try again.');
+  const { error, detail } = await res.json().catch(() => ({ error: '', detail: '' }));
+  if (error === 'locked' && retry && askForCode && (await askForCode())) return post(path, body, false);
+  const problem = new RequestError(MESSAGES[error] ?? 'That did not work. Try again.');
+  problem.detail = detail || `${path} answered ${res.status}`;
+  throw problem;
 }
 
 /** Requests in flight, so narration and the page never ask for the same thing twice. */

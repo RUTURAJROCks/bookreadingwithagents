@@ -40,7 +40,7 @@ You need Node 20.9 or later and a [Sarvam API key](https://docs.sarvam.ai).
 
 ```sh
 npm install
-cp .env.example .env.local   # then add your key
+cp .env.example .env.local   # then add your Sarvam key
 npm run dev
 ```
 
@@ -50,8 +50,18 @@ To try it on an iPad on the same Wi-Fi, the mic needs https: run `npm run dev --
 
 ```sh
 npm test                 # the spoiler gate, book import and text handling
-npm run check:sarvam     # the real services, with 20 questions that fish for spoilers
+npm run check:sarvam     # the same check as /check, from a terminal
 ```
+
+## Put it online with Vercel
+
+1. In Vercel, choose **Add New > Project** and import this repository. Keep the detected Next.js settings.
+2. Before deploying, add two environment variables:
+   - `SARVAM_API_KEY`: your Sarvam key.
+   - `ACCESS_CODE`: a code you make up, at least 8 characters. Listening, translation and talking ask for it once on each device, so a stranger with the link cannot spend your credit. Without it, a hosted copy refuses those features.
+3. Deploy. If you change a variable later, redeploy for it to take effect.
+
+Then open `/check` on the site to try every Sarvam service with your own book, from the browser.
 
 ## Privacy
 
