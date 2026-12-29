@@ -7,11 +7,12 @@ describe('splitForSpeech', () => {
   it('cuts at sentence ends and loses nothing', () => {
     const text = 'पहला वाक्य यहाँ है। दूसरा वाक्य थोड़ा लंबा है। “सच?” उसने पूछा। '.repeat(30).trim();
     const pieces = splitForSpeech(text, 200);
-    expect(pieces.every((p) => p.length <= 200)).toBe(true);
-    expect(pieces.join(' ').replace(/\s+/g, ' ')).toBe(text);
+    expect(pieces.every((p) => p.text.length <= 200)).toBe(true);
+    expect(pieces.every((p) => text.startsWith(p.text, p.at))).toBe(true);
+    expect(pieces.map((p) => p.text).join(' ').replace(/\s+/g, ' ')).toBe(text);
   });
   it('cuts a sentence that is too long, and skips a line with nothing to say', () => {
-    expect(splitForSpeech('word '.repeat(100), 60).every((p) => p.length <= 60)).toBe(true);
+    expect(splitForSpeech('word '.repeat(100), 60).every((p) => p.text.length <= 60)).toBe(true);
     expect(splitForSpeech('* * *')).toEqual([]);
   });
 });

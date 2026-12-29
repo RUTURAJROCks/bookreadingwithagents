@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Book } from '@/lib/book';
-import { ask, HELD, transcribe } from '@/lib/client';
+import { ask, HELD, transcribe, UNSURE } from '@/lib/client';
 import type { Turn } from '@/lib/gate';
 import type { Lang } from '@/lib/languages';
 import type { Player } from '@/lib/player';
 import { record, type Recording } from '@/lib/recorder';
+import { Close } from './icons';
 
 /** Mounted only after the reader confirms the mark, so the mic cannot open before that. */
 export function TalkPanel(props: {
@@ -37,7 +38,7 @@ export function TalkPanel(props: {
         const reply = await ask(book, mark, text, turns, lang);
         if (!live.current) return;
         if (reply.held === 'unchecked') throw new Error('The answer could not be checked for spoilers, so it is not shown. Try again.');
-        const said = reply.answer ?? HELD[lang];
+        const said = reply.answer ?? (reply.held === 'unsure' ? UNSURE : HELD)[lang];
         setAnswer(said);
         if (reply.answer) onTurn({ question: text, answer: reply.answer, mark });
         player.say(said, lang);
@@ -86,6 +87,7 @@ export function TalkPanel(props: {
 
   return (
     <section className="panel" aria-label="Talk about the book" aria-live="polite">
+      <Close onClick={props.onClose} label="Back to the book" />
       {question && state !== 'recording' && state !== 'opening' && <p className="asked">{question}</p>}
       {state === 'opening' && <p>Opening the mic…</p>}
       {state === 'hearing' && <p>Listening back…</p>}
@@ -105,7 +107,6 @@ export function TalkPanel(props: {
             <button className="primary" onClick={() => { player.unlock(); openMic(); }}>{answer ? 'Ask another' : 'Try the mic again'}</button>
             {props.speaking && <button className="second" onClick={() => player.stop()}>Stop the voice</button>}
             <button className="second" onClick={props.onMoveMark}>Move the line</button>
-            <button className="push" onClick={props.onClose}>Back to the book</button>
           </div>
           <form
             onSubmit={(e) => {

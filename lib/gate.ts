@@ -1,4 +1,5 @@
 import type { Book } from './book';
+import { chapterAsked } from './chapters';
 
 export interface Passage {
   n: number;
@@ -27,7 +28,7 @@ function budgetFor(book: Book): number {
 
 /**
  * The position gate. Nothing after `mark` is returned, so nothing after it leaves the reader's device.
- * Recent pages always go in; older ones are chosen by how many of the question's words they contain.
+ * A chapter the question names goes in first, then recent pages; older ones are chosen by how many of the question's words they contain.
  */
 export function passagesUpTo(book: Book, mark: number, question: string, budget = budgetFor(book)): Passage[] {
   const last = Math.min(Math.floor(mark), book.paragraphs.length - 1);
@@ -42,16 +43,29 @@ export function passagesUpTo(book: Book, mark: number, question: string, budget 
     return true;
   };
 
+  const asked = chapterAsked(book, last, question);
+  if (asked !== null) {
+    const { start } = book.chapters[asked];
+    const end = Math.min(book.chapters[asked].end, last + 1);
+    let size = 0;
+    for (let i = start; i < end; i++) size += book.paragraphs[i].length + 8;
+    // A very long chapter is thinned evenly, so its end is there as well as its beginning.
+    const every = Math.max(1, size / (budget * 0.85));
+    for (let i = 0; start + Math.floor(i * every) < end; i++) add(start + Math.floor(i * every), budget * 0.95);
+  }
+
+  // Room left for recent pages. A named chapter takes most of the budget, but never all of it.
+  const recent = Math.max(budget * 0.6, Math.min(budget, used + budget * 0.1));
   let n = last;
-  while (n >= 0 && add(n, budget * 0.6)) n--;
+  while (n >= 0 && (chosen.has(n) || add(n, recent))) n--;
 
   if (n >= 0) {
-    const asked = new Set(terms(question));
+    const wanted = new Set(terms(question));
     const older: { n: number; score: number }[] = [];
     for (let i = 0; i <= n; i++) {
       const words = new Set(terms(book.paragraphs[i]));
       let score = 0;
-      for (const t of asked) if (words.has(t)) score++;
+      for (const t of wanted) if (words.has(t)) score++;
       older.push({ n: i, score });
     }
     older.sort((a, b) => b.score - a.score || b.n - a.n);

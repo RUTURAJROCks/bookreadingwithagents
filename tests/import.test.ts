@@ -68,6 +68,7 @@ describe('PDF lines', () => {
           '“A third,” she said, starts after a short line.',
           'A fourth paragraph on the last page of the test ends here now.',
         ],
+        pages: [{ n: 0, at: 0, label: '1' }, { n: 1, at: 32, label: '2' }, { n: 3, at: 0, label: '3' }],
       },
     ]);
   });

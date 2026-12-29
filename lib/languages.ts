@@ -1,10 +1,13 @@
+/** One narrator for every language, so the voice never changes. */
+export const VOICE = 'shreya';
+
 export const LANGUAGES = {
-  en: { code: 'en-IN', name: 'English', native: 'English', voice: 'sanchita_en_companion' },
-  hi: { code: 'hi-IN', name: 'Hindi', native: 'हिन्दी', voice: 'tanya_hi_narration' },
-  mr: { code: 'mr-IN', name: 'Marathi', native: 'मराठी', voice: 'neha_mr_narration' },
-  ta: { code: 'ta-IN', name: 'Tamil', native: 'தமிழ்', voice: 'gokul_ta_narration' },
-  te: { code: 'te-IN', name: 'Telugu', native: 'తెలుగు', voice: 'kavitha_te_narration' },
-  gu: { code: 'gu-IN', name: 'Gujarati', native: 'ગુજરાતી', voice: 'pooja_gu_conversational' },
+  en: { code: 'en-IN', name: 'English', native: 'English' },
+  hi: { code: 'hi-IN', name: 'Hindi', native: 'हिन्दी' },
+  mr: { code: 'mr-IN', name: 'Marathi', native: 'मराठी' },
+  ta: { code: 'ta-IN', name: 'Tamil', native: 'தமிழ்' },
+  te: { code: 'te-IN', name: 'Telugu', native: 'తెలుగు' },
+  gu: { code: 'gu-IN', name: 'Gujarati', native: 'ગુજરાતી' },
 } as const;
 
 export type Lang = keyof typeof LANGUAGES;

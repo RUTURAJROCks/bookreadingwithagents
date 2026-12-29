@@ -1,6 +1,7 @@
 import { hashText, type Book } from './book';
+import { chaptersUpTo } from './chapters';
 import { namesUpTo, passagesUpTo, turnsUpTo, type Passage, type Turn } from './gate';
-import { LANGUAGES, type Lang } from './languages';
+import { VOICE, type Lang } from './languages';
 import { saved } from './store';
 
 const MESSAGES: Record<string, string> = {
@@ -110,7 +111,7 @@ async function translateBatch(book: Book, lang: Lang, n: number): Promise<void> 
 }
 
 export async function speech(text: string, lang: Lang): Promise<Blob> {
-  const key = `${LANGUAGES[lang].voice}:${hashText(text)}`;
+  const key = `${VOICE}:${lang}:${hashText(text)}`;
   return once(`audio:${key}`, async () => {
     const have = await saved.audio(key);
     if (have) return have;
@@ -132,6 +133,7 @@ export async function transcribe(book: Book, mark: number, audio: Blob): Promise
 export function talkRequest(book: Book, mark: number, question: string, turns: Turn[], lang: Lang) {
   return {
     passages: passagesUpTo(book, mark, question),
+    chapters: chaptersUpTo(book, mark),
     question,
     history: turnsUpTo(turns, mark).map(({ question, answer }) => ({ question, answer })),
     lang,
@@ -140,8 +142,18 @@ export function talkRequest(book: Book, mark: number, question: string, turns: T
 
 export async function ask(book: Book, mark: number, question: string, turns: Turn[], lang: Lang) {
   const res = await post('/api/talk', talkRequest(book, mark, question, turns, lang));
-  return (await res.json()) as { answer: string | null; held: 'ahead' | 'unchecked' | null };
+  return (await res.json()) as { answer: string | null; held: 'ahead' | 'unsure' | 'unchecked' | null };
 }
+
+/** Said when an answer was not close enough to the pages, which is not the same as being ahead of them. */
+export const UNSURE: Record<Lang, string> = {
+  en: "I couldn't find a sure answer to that in what you've read. Could you ask it another way?",
+  hi: 'आपने जितना पढ़ा है, उसमें मुझे इसका पक्का जवाब नहीं मिला। क्या आप इसे दूसरे तरीके से पूछ सकते हैं?',
+  mr: 'तुम्ही जेवढं वाचलंय त्यात मला याचं नक्की उत्तर सापडलं नाही. वेगळ्या पद्धतीने विचाराल का?',
+  ta: 'நீங்கள் படித்த பகுதியில் இதற்கு உறுதியான பதில் கிடைக்கவில்லை. வேறு விதமாகக் கேட்க முடியுமா?',
+  te: 'మీరు చదివిన భాగంలో దీనికి ఖచ్చితమైన సమాధానం దొరకలేదు. మరోలా అడగగలరా?',
+  gu: 'તમે જેટલું વાંચ્યું છે તેમાં મને આનો ચોક્કસ જવાબ મળ્યો નથી. બીજી રીતે પૂછી શકશો?',
+};
 
 export const HELD: Record<Lang, string> = {
   en: "You haven't reached that yet. Ask me again a little further on.",

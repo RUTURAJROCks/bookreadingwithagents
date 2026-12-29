@@ -1,10 +1,18 @@
-/** Cuts text at sentence ends so each piece fits one narration request. */
-export function splitForSpeech(text: string, max = 900): string[] {
+export interface Piece {
+  text: string;
+  /** Where the piece begins in the whole text. */
+  at: number;
+}
+
+/** Cuts text at sentence ends. Short pieces start sooner, and keep the page in step with the voice. */
+export function splitForSpeech(text: string, max = 500): Piece[] {
   const sentences = text.match(/[^.!?।]+(?:[.!?।]+["'”’)\]]*\s*|$)/g) ?? [text];
-  const pieces: string[] = [];
+  const pieces: Piece[] = [];
   let current = '';
+  let at = 0;
   const push = () => {
-    if (/[\p{L}\p{N}]/u.test(current)) pieces.push(current.trim());
+    if (/[\p{L}\p{N}]/u.test(current)) pieces.push({ text: current.trim(), at: at + current.length - current.trimStart().length });
+    at += current.length;
     current = '';
   };
   for (let s of sentences) {

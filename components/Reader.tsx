@@ -1,34 +1,42 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { chapterOf, firstReadingParagraph, type Book } from '@/lib/book';
 import { translated } from '@/lib/client';
 import type { Turn } from '@/lib/gate';
 import { importBook } from '@/lib/import';
 import type { Lang } from '@/lib/languages';
 import { LANGUAGES } from '@/lib/languages';
+import { matchPlace, openPages, pageOf, slicesOf } from '@/lib/pages';
 import { Player } from '@/lib/player';
 import { sampleBook } from '@/lib/sample';
-import { saved, type Shelf } from '@/lib/store';
-import { ContentsDrawer, LanguageMenu } from './Drawers';
-import { List, Mic, Pause, Play } from './icons';
+import { saved, type SceneChoice, type Shelf } from '@/lib/store';
+import { ContentsDrawer, LanguageMenu, SceneMenu } from './Drawers';
+import { Close, Landscape, List, Mic, OnePage, Pause, Play, TwoPages } from './icons';
+import { Falling, Scenery, sceneOf } from './Scene';
 import { TalkPanel } from './TalkPanel';
-import { usePages } from './usePages';
-
-const SIZES = [16, 18, 20, 23, 27];
+import { LARGEST, SMALLEST, useBookPage, type Want } from './useBookPage';
 
 export function Reader() {
   const [book, setBook] = useState<Book | null>(null);
   const [shelf, setShelf] = useState<Shelf>({ current: 'sample', books: [] });
+  /** The page of the book on screen, and the paragraph the reader has got to on it. */
+  const [page, setPage] = useState(0);
   const [place, setPlace] = useState(0);
   const [lang, setLang] = useState<Lang>('en');
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [size, setSize] = useState(20);
+  const [chosen, setChosen] = useState<number>();
+  const [scene, setScene] = useState<SceneChoice>({ name: 'plain', over: true });
+  const [layout, setLayout] = useState<'single' | 'double'>('single');
+  /** Wide enough for two pages side by side. */
+  const [wide, setWide] = useState(false);
+  const [forward, setForward] = useState(true);
+  const [request, setRequest] = useState(0);
 
   const [texts, setTexts] = useState<Record<number, string>>({});
   const [speaking, setSpeaking] = useState<number | null>(null);
   const [status, setStatus] = useState<'stopped' | 'loading' | 'playing'>('stopped');
-  const [open, setOpen] = useState<'contents' | 'languages' | null>(null);
+  const [open, setOpen] = useState<'contents' | 'languages' | 'scenes' | null>(null);
   /** 'mark' shows the "Read till here" line. 'talk' is only reachable by confirming it. */
   const [mode, setMode] = useState<'read' | 'mark' | 'talk'>('read');
   const [mark, setMark] = useState(0);
@@ -40,24 +48,65 @@ export function Reader() {
   const loaded = useRef('');
   const touch = useRef({ x: 0, y: 0 });
 
-  const chapterIndex = book ? chapterOf(book, place) : 0;
-  const chapter = book?.chapters[chapterIndex];
+  const want = useRef<Want>(null);
+  /** The page the voice is on, so the book follows it only while the reader is on that page too. */
+  const voicePage = useRef(-1);
+  const leave = useRef(() => {});
+
   const reading = status !== 'stopped' && mode === 'read';
+  /** The page or two on screen. Null is a blank side of an open book. */
+  const leaves = useMemo((): (number | null)[] => (!book ? [] : layout === 'double' && wide ? openPages(book, page) : [page]), [book, layout, page, wide]);
+  const slices = useMemo(() => (book ? leaves.flatMap((p) => (p === null ? [] : slicesOf(book, p).map((s) => ({ ...s, page: p })))) : []), [book, leaves]);
+  const chapterIndex = book ? chapterOf(book, slices[0]?.n ?? 0) : 0;
+  const chapter = book?.chapters[chapterIndex];
+  const contentPages = leaves.filter((p) => p !== null);
 
   const shown = useMemo(() => {
-    if (!book || !chapter) return [];
-    return book.paragraphs.slice(chapter.start, chapter.end).map((source, i) => {
-      const n = chapter.start + i;
-      const text = lang === book.lang ? source : texts[n];
-      return { n, text: text ?? source, waiting: text === undefined };
+    if (!book) return [];
+    return slices.map(({ n, from, to, page }) => {
+      const source = book.paragraphs[n];
+      const translation = lang === book.lang ? source : texts[n];
+      const text = translation ?? source;
+      const [start, end] = [matchPlace(source, from, text), matchPlace(source, to, text)];
+      return {
+        n,
+        page,
+        from: start,
+        text: text.slice(start, end),
+        waiting: translation === undefined,
+        begins: from === 0,
+        ends: to === source.length,
+        title: from === 0 ? book.chapters.find((c) => c.start === n)?.title : undefined,
+      };
     });
-  }, [book, chapter, lang, texts]);
+  }, [book, lang, slices, texts]);
 
-  const contentKey = `${book?.id}:${chapterIndex}:${lang}:${size}:${shown.filter((p) => !p.waiting).length}:${mode === 'mark' ? mark : ''}`;
-  const pages = usePages(sheet, flow, contentKey);
-  const { show } = pages;
-  const pagesRef = useRef(pages);
-  pagesRef.current = pages;
+  const contentKey = `${leaves}:${lang}:${shown.filter((p) => !p.waiting).length}:${mode === 'mark' ? mark : ''}`;
+  const view = useBookPage(sheet, flow, { book, contentKey, chosen, frozen: mode !== 'read', want, request });
+  useEffect(() => {
+    const query = matchMedia('(min-width: 900px) and (min-aspect-ratio: 6/5)');
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  const pageRef = useRef(page);
+  pageRef.current = page;
+
+  const goTo = useCallback((to: number, show: Want = null) => {
+    want.current = show ?? 'start';
+    setForward(to >= pageRef.current);
+    pageRef.current = to;
+    setPage(to);
+    setRequest((r) => r + 1);
+  }, []);
+
+  /** Shows character `at` of paragraph `n`, counted along `text`. */
+  const show = useCallback(
+    (of: Book, n: number, at = 0, text?: string) => goTo(pageOf(of, n, at, text), { n, at }),
+    [goTo],
+  );
 
   const openBook = useCallback(
     async (next: Book) => {
@@ -71,10 +120,12 @@ export function Reader() {
       setLang(progress?.lang ?? next.lang);
       setTurns(progress?.turns ?? []);
       setPlace(at);
-      show(at);
+      const last = progress?.page;
+      if (last !== undefined && last < next.pages.length && slicesOf(next, last).some((s) => s.n === at)) goTo(last);
+      else show(next, at);
       loaded.current = next.id;
     },
-    [show],
+    [goTo, show],
   );
 
   // Opens at the paragraph where the reader stopped.
@@ -86,37 +137,47 @@ export function Reader() {
       paragraph: (n) => {
         setSpeaking(n);
         setPlace(n);
-        showRef.current(n);
       },
+      position: (n, at, text) => followRef.current(n, at, text),
       error: setNotice,
     });
     (async () => {
-      const [onShelf, textSize] = [await saved.shelf(), await saved.textSize()];
-      if (textSize) setSize(textSize);
+      const [onShelf, textSize, savedScene, savedLayout] = await Promise.all([saved.shelf(), saved.textSize(), saved.scene(), saved.layout()]);
+      if (savedLayout) setLayout(savedLayout);
+      if (textSize) setChosen(textSize);
+      if (savedScene) setScene(savedScene);
       if (onShelf) setShelf(onShelf);
       const current = onShelf && onShelf.current !== 'sample' ? await saved.book(onShelf.current) : undefined;
       await openRef.current(current ?? sampleBook);
     })();
     return () => player.current?.stop();
   }, []);
-  const showRef = useRef(show);
-  showRef.current = show;
+  /** Turns the page at the word where the voice crosses over, even in the middle of a paragraph. */
+  const follow = (n: number, at: number, text: string) => {
+    if (!book || mode !== 'read') return;
+    const to = pageOf(book, n, at, text);
+    const before = voicePage.current;
+    voicePage.current = to;
+    if (leaves.includes(to)) view.follow(n, at);
+    else if (before === -1 || leaves.includes(before)) goTo(to, { n, at });
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
 
   useEffect(() => {
-    if (book && loaded.current === book.id) saved.setProgress(book.id, { place, lang, turns: turns.slice(-30) });
-  }, [book, place, lang, turns]);
+    if (book && loaded.current === book.id) saved.setProgress(book.id, { place, page, lang, turns: turns.slice(-30) });
+  }, [book, place, page, lang, turns]);
 
   // Translate the page in view and a little ahead, never the whole book.
   useEffect(() => {
-    if (!book || !chapter || lang === book.lang) return;
+    if (!book || lang === book.lang) return;
     let live = true;
     (async () => {
       try {
-        // What comes next first, then anything earlier that shares the page.
-        const { first } = pagesRef.current.onPage(pagesRef.current.page);
-        const next = Array.from({ length: Math.min(8, chapter.end - place) }, (_, i) => place + i);
-        const earlier = first >= 0 && first < place ? Array.from({ length: place - first }, (_, i) => first + i) : [];
-        for (const n of [...next, ...earlier]) {
+        const from = slices[0].n;
+        const until = Math.min(book.paragraphs.length, slices.at(-1)!.n + 5);
+        const next = Array.from({ length: until - from }, (_, i) => from + i);
+        for (const n of next) {
           const text = await translated(book, lang, n);
           if (!live) return;
           setTexts((t) => (t[n] === text ? t : { ...t, [n]: text }));
@@ -128,35 +189,29 @@ export function Reader() {
     return () => {
       live = false;
     };
-  }, [book, chapter, lang, place]);
-
-  const jump = useCallback(
-    (n: number, end = false) => {
-      setPlace(n);
-      show(n, end);
-    },
-    [show],
-  );
+  }, [book, lang, slices]);
 
   const turn = useCallback(
-    (by: 1 | -1) => {
-      if (!book || !chapter) return;
-      const to = pages.page + by;
-      if (to >= 0 && to < pages.count) {
-        pages.turnTo(to);
-        const { first, starts } = pages.onPage(to);
-        if (first >= 0 && mode === 'read') setPlace(starts >= 0 ? starts : first);
-      } else if (mode === 'read') {
-        if (by > 0 && chapter.end < book.paragraphs.length) jump(chapter.end);
-        if (by < 0 && chapter.start > 0) jump(chapter.start - 1, true);
+    (by: 1 | -1, scrollFirst = true) => {
+      if (!book || (scrollFirst && view.scroll(by))) return;
+      const shownPages = leaves.filter((p) => p !== null);
+      const to = by > 0 ? shownPages.at(-1)! + 1 : shownPages[0] - 1;
+      if (to < 0 || to >= book.pages.length) return;
+      goTo(to, by < 0 && scrollFirst ? 'end' : null);
+      if (mode === 'read') {
+        const on = slicesOf(book, to);
+        setPlace((on.find((s) => s.from === 0) ?? on[0]).n);
       }
     },
-    [book, chapter, jump, mode, pages],
+    [book, goTo, leaves, mode, view],
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(null);
+      if (e.key === 'Escape') {
+        if (open) setOpen(null);
+        else if (mode !== 'read') leave.current();
+      }
       const on = e.target as HTMLElement;
       // Space presses a focused button; the arrow keys always turn the page.
       if (open || on.closest('input') || (e.key === ' ' && on.closest('button'))) return;
@@ -167,31 +222,43 @@ export function Reader() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, turn]);
+  }, [mode, open, turn]);
 
-  if (!book || !chapter) return <main className="reader" aria-busy="true"><div /><div className="sheet" ref={sheet} /></main>;
+  if (!book || !chapter) return <div className="room"><main className="reader" aria-busy="true" /></div>;
 
-  const listen = (from: number, language = lang) => {
+  const listen = (from: number, language = lang, start?: (text: string) => number) => {
     setNotice('');
+    voicePage.current = -1;
     player.current!.unlock();
-    player.current!.read(book, language, from);
+    player.current!.read(book, language, from, start);
+  };
+
+  /** Starts at the top of the page. When that is mid-paragraph, at the first sentence that begins on the page. */
+  const listenHere = () => {
+    const { n, from } = slices[0];
+    const source = book.paragraphs[n];
+    if (from === 0) return listen(n);
+    const sentence = [...source.matchAll(/[.!?।]+["'”’)\]]*\s+/g)].map((m) => m.index + m[0].length).find((i) => i >= from && i < slices[0].to);
+    listen(n, lang, (text) => matchPlace(source, sentence ?? from, text));
   };
 
   const pause = () => player.current!.stop();
 
   const startMark = () => {
-    const first = pages.onPage(pages.page).first;
-    const heard = speaking !== null && pages.onPage(pages.page).first <= speaking && chapterOf(book, speaking) === chapterIndex;
+    const heard = speaking !== null && speaking === place && slices.some((s) => s.n === speaking);
+    // The first paragraph that ends here, so the line is in view and never claims more than the reader may have read.
+    const ending = slices.find((s) => s.to === book.paragraphs[s.n].length)?.n ?? Math.max(0, slices[0].n - 1);
     pause();
     setNotice('');
-    setMark(heard && speaking === place ? speaking : first >= 0 ? first : place);
     setMode('mark');
+    moveMark(heard ? speaking : ending);
   };
 
   const moveMark = (n: number) => {
-    const to = Math.max(chapter.start, Math.min(n, chapter.end - 1));
+    const to = Math.max(0, Math.min(n, book.paragraphs.length - 1));
+    const text = (lang !== book.lang && texts[to]) || book.paragraphs[to];
     setMark(to);
-    show(to, true);
+    show(book, to, text.length - 1, text);
   };
 
   const closeTalk = () => {
@@ -199,13 +266,14 @@ export function Reader() {
     setMode('read');
   };
 
+  leave.current = closeTalk;
+
   const chooseLanguage = (next: Lang) => {
     setOpen(null);
     if (next === lang) return;
-    const from = speaking !== null && reading ? speaking : place;
     setTexts({});
     setLang(next);
-    if (reading) listen(from, next);
+    if (reading) listen(speaking ?? place, next);
   };
 
   const addBook = async (file: File) => {
@@ -234,10 +302,14 @@ export function Reader() {
   };
 
   const onTap = (e: MouseEvent) => {
+    e.stopPropagation();
     if (window.getSelection()?.toString()) return;
+    if (mode === 'talk') return closeTalk();
     const n = Number((e.target as HTMLElement).closest<HTMLElement>('[data-n]')?.dataset.n ?? NaN);
     if (mode === 'mark') {
-      if (!Number.isNaN(n)) setMark(n);
+      // A tap on a paragraph moves the line. A tap beside the text goes back to reading.
+      if (Number.isNaN(n)) closeTalk();
+      else moveMark(n);
       return;
     }
     const box = sheet.current!.getBoundingClientRect();
@@ -251,43 +323,77 @@ export function Reader() {
   const onTouchEnd = (e: TouchEvent) => {
     const dx = e.changedTouches[0].clientX - touch.current.x;
     const dy = e.changedTouches[0].clientY - touch.current.y;
-    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) turn(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) turn(dx < 0 ? 1 : -1, false);
   };
 
+  const labels = contentPages.map((p) => book.pages[p].label).filter(Boolean);
+  const lastLabel = book.pages.at(-1)!.label;
+
   return (
-    <main className={`reader ${mode === 'mark' ? 'marking' : ''}`}>
+    <div className={`room ${sceneOf(scene.name).name}`} onClick={() => mode !== 'read' && closeTalk()}>
+    <Scenery name={scene.name} />
+    <main className={`reader ${leaves.length > 1 ? 'double' : 'single'} ${mode === 'mark' ? 'marking' : ''}`} onClick={(e) => e.stopPropagation()}>
       <header className="top">
         <button className="quiet where" onClick={() => setOpen('contents')}>
           <List size={20} />
           <span className="where">{chapter.title}</span>
         </button>
-        <span className="size" aria-label="Page">{pages.page + 1} of {pages.count}</span>
+        <span className="size">
+          {labels.length ? `Page${labels.length > 1 ? 's' : ''} ${labels.join('–')}${/^\d+$/.test(labels[0] + lastLabel) ? ` of ${lastLabel}` : ''}` : 'Opening pages'}
+        </span>
+        {wide && (
+          <span className="layout" role="group" aria-label="Page view">
+            {([['single', 'Single page', OnePage], ['double', 'Two pages', TwoPages]] as const).map(([name, label, Icon]) => (
+              <button
+                key={name}
+                aria-pressed={layout === name}
+                aria-label={label}
+                title={label}
+                onClick={() => {
+                  setLayout(name);
+                  saved.setLayout(name);
+                }}
+              >
+                <Icon size={20} />
+              </button>
+            ))}
+          </span>
+        )}
+        <button className="quiet" onClick={() => setOpen('scenes')} aria-label="Background"><Landscape size={20} /></button>
       </header>
 
-      <div className="sheet" ref={sheet} onClick={onTap} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        <div ref={flow} className={`flow ${pages.still ? 'still' : ''}`} style={{ ...pages.style, fontSize: size }} lang={lang}>
-          <h2 lang={book.lang}>{chapter.title}</h2>
-          {shown.map(({ n, text, waiting }) => (
-            <p
-              key={n}
-              data-n={n}
-              lang={waiting ? book.lang : undefined}
-              className={[
-                reading && speaking === n && 'speaking',
-                waiting && 'waiting',
-                mode !== 'read' && n === mark && 'mark',
-                mode === 'mark' && n > mark && 'ahead',
-              ].filter(Boolean).join(' ') || undefined}
-            >
-              {text}
-            </p>
+      <div className={`sheet ${view.more ? 'more' : ''}`} ref={sheet} onScroll={view.measure} onClick={onTap} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div key={leaves.join()} ref={flow} className={`spread ${forward ? 'next' : 'back'}`} style={{ fontSize: view.fontSize }} lang={lang}>
+          {leaves.map((leaf, side) => (
+            <article key={side} className="leaf">
+              {shown.filter((p) => p.page === leaf).map(({ n, from, text, waiting, begins, ends, title }) => (
+                <Fragment key={n}>
+                  {title && <h2 lang={book.lang}>{title}</h2>}
+                  <p
+                    data-n={n}
+                    data-from={from}
+                    lang={waiting ? book.lang : undefined}
+                    className={[
+                      reading && speaking === n && 'speaking',
+                      waiting && 'waiting',
+                      !begins && 'continued',
+                      mode !== 'read' && n === mark && ends && 'mark',
+                      mode === 'mark' && n > mark && 'ahead',
+                    ].filter(Boolean).join(' ') || undefined}
+                  >
+                    {text}
+                  </p>
+                </Fragment>
+              ))}
+              {leaf !== null && <footer>{book.pages[leaf].label}</footer>}
+            </article>
           ))}
         </div>
       </div>
 
       {mode === 'read' && (
         <nav className="bar" aria-label="Reading">
-          <button className="quiet" onClick={() => (reading ? pause() : listen(place))}>
+          <button className="quiet" onClick={() => (reading ? pause() : listenHere())}>
             {reading ? <Pause /> : <Play />}
             {status === 'loading' && reading ? 'Getting ready' : reading ? 'Pause' : 'Listen'}
           </button>
@@ -302,13 +408,13 @@ export function Reader() {
 
       {mode === 'mark' && (
         <section className="panel" aria-label="Read till here">
+          <Close onClick={closeTalk} label="Back to the book" />
           <p>Have you read till here? Tap a paragraph to move the line.</p>
           <div className="row">
-            <button className="second" onClick={() => moveMark(mark - 1)} disabled={mark <= chapter.start}>Earlier</button>
-            <button className="second" onClick={() => moveMark(mark + 1)} disabled={mark >= chapter.end - 1}>Later</button>
-            <button className="push" onClick={closeTalk}>Cancel</button>
+            <button className="second" onClick={() => moveMark(mark - 1)} disabled={mark <= 0}>Earlier</button>
+            <button className="second" onClick={() => moveMark(mark + 1)} disabled={mark >= book.paragraphs.length - 1}>Later</button>
             <button
-              className="primary"
+              className="primary push"
               onClick={() => {
                 player.current!.unlock();
                 setPlace(mark);
@@ -341,7 +447,7 @@ export function Reader() {
       {notice && (
         <div className="notice" role="status">
           {notice}
-          <button onClick={() => setNotice('')}>OK</button>
+          <Close onClick={() => setNotice('')} />
         </div>
       )}
 
@@ -353,21 +459,34 @@ export function Reader() {
           shelf={shelf}
           onChapter={(i) => {
             pause();
-            jump(book.chapters[i].start);
+            setPlace(book.chapters[i].start);
+            show(book, book.chapters[i].start);
             setOpen(null);
           }}
           onFile={addBook}
           onBook={switchBook}
-          canShrink={size > SIZES[0]}
-          canGrow={size < SIZES.at(-1)!}
+          onClose={() => setOpen(null)}
+          size={chosen}
           onSize={(by) => {
-            const next = SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(size) + by))] ?? 20;
-            setSize(next);
+            const next = by === 0 ? undefined : Math.max(SMALLEST, Math.min(LARGEST, Math.round(view.fontSize) + by * 2));
+            setChosen(next);
             saved.setTextSize(next);
           }}
         />
       )}
-      {open === 'languages' && <LanguageMenu lang={lang} onChoose={chooseLanguage} />}
+      {open === 'languages' && <LanguageMenu lang={lang} onChoose={chooseLanguage} onClose={() => setOpen(null)} />}
+      {open === 'scenes' && (
+        <SceneMenu
+          onClose={() => setOpen(null)}
+          scene={scene}
+          onChange={(next) => {
+            setScene(next);
+            saved.setScene(next);
+          }}
+        />
+      )}
     </main>
+    {scene.over && <Falling name={scene.name} front />}
+    </div>
   );
 }

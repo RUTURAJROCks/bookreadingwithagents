@@ -28,6 +28,8 @@ export function importText(text: string, name: string): Book {
 /* EPUB */
 
 const byName = (root: Document | Element, name: string) => [...root.getElementsByTagNameNS('*', name)];
+/** Stands for a page start while the text around it is tidied. */
+const PAGE = '\uE000';
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
 function resolvePath(from: string, href: string): { path: string; id: string } {
@@ -85,7 +87,26 @@ export async function importEpub(data: ArrayBuffer, name: string): Promise<Book>
     }
   }
 
+  // Page numbers of the printed edition, when the publisher included them: path -> element id -> number
+  const pageList = new Map<string, Map<string, string>>();
+  const addPage = (from: string, href: string, label: string) => {
+    const { path, id } = resolvePath(from, href);
+    if (!pageList.has(path)) pageList.set(path, new Map());
+    pageList.get(path)!.set(id, label);
+  };
+  if (nav && zip.file(nav.path)) {
+    const list = [...html(await read(nav.path)).querySelectorAll('nav')].find((n) => n.getAttribute('epub:type') === 'page-list');
+    for (const a of list?.querySelectorAll('a[href]') ?? []) addPage(nav.path, a.getAttribute('href')!, squash(a.textContent));
+  }
+  if (!pageList.size && ncx && zip.file(ncx.path)) {
+    for (const target of byName(xml(await read(ncx.path)), 'pageTarget')) {
+      addPage(ncx.path, byName(target, 'content')[0]?.getAttribute('src') ?? '', squash(byName(target, 'text')[0]?.textContent) || target.getAttribute('value') || '');
+    }
+  }
+
   const drafts: DraftChapter[] = [];
+  /** A page that began before any text. The next paragraph is its first. */
+  let pending: string | null = null;
   for (const item of spine) {
     if (item === nav || !zip.file(item.path)) continue;
     const doc = html(await read(item.path));
@@ -94,18 +115,55 @@ export async function importEpub(data: ArrayBuffer, name: string): Promise<Book>
     const whole = titles.get('');
     if (whole || (!toc.size && heading) || !drafts.length) drafts.push({ title: whole || heading || name, paragraphs: [] });
 
+    const listed = pageList.get(item.path) ?? new Map<string, string>();
+    pending = listed.get('') ?? pending;
+    const pageLabel = (el: Element): string | null => {
+      const marked = /\bpagebreak\b/.test(el.getAttribute('epub:type') ?? '') || el.getAttribute('role') === 'doc-pagebreak';
+      const inList = listed.get(el.id || el.getAttribute('name') || '\0');
+      if (!marked && inList === undefined) return null;
+      return inList || squash(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent).replace(/^\D*?(\d+)\D*$/, '$1').slice(0, 12);
+    };
+
     const blocks = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,div,section,pre';
     for (const el of doc.body.querySelectorAll('*')) {
+      // Taken out with the block it was in.
+      if (!el.isConnected) continue;
       const id = el.id || el.getAttribute('name') || '';
       const named = id && titles.get(id);
       if (named && drafts.at(-1)!.title !== named) drafts.push({ title: named, paragraphs: [] });
+      const label = pageLabel(el);
+      if (label !== null) pending = label;
+      if (label !== null && /\bpagebreak\b/.test(`${el.getAttribute('epub:type')} ${el.getAttribute('role')}`)) continue;
       if (!el.matches(blocks) || el.querySelector(blocks)) continue;
+      // A page can begin in the middle of a paragraph: leave a mark there, then note where the mark ends up.
+      const inside: string[] = [];
+      for (const child of el.querySelectorAll('*')) {
+        const began = child.isConnected ? pageLabel(child) : null;
+        if (began === null) continue;
+        inside.push(began);
+        if (/\bpagebreak\b/.test(`${child.getAttribute('epub:type')} ${child.getAttribute('role')}`) || !child.textContent) child.replaceWith(PAGE);
+        else child.prepend(PAGE);
+      }
       for (const note of el.querySelectorAll('sup,rt,script,style')) note.remove();
       for (const br of el.querySelectorAll('br')) br.replaceWith(' ');
-      const text = squash(el.textContent);
+      const pieces = squash(el.textContent).split(PAGE);
+      let text = '';
+      const starts = pieces.map((piece, i) => {
+        // The mark may sit between two spaces, or inside a word.
+        text = /\s$/.test(text) || !text ? text + piece.trimStart() : text + piece;
+        return { at: text.length - (i ? piece.trimStart().length : piece.length), label: inside[i - 1] };
+      }).slice(1);
+      text = text.trim();
       const draft = drafts.at(-1)!;
       const isTitle = /^H[1-6]$/.test(el.tagName) || !draft.paragraphs.length;
-      if (!text || (isTitle && draft.title.toLowerCase().includes(text.toLowerCase()))) continue;
+      if (!text || (isTitle && draft.title.toLowerCase().includes(text.toLowerCase()))) {
+        pending = inside.at(-1) ?? pending;
+        continue;
+      }
+      draft.pages ??= [];
+      if (pending !== null) draft.pages.push({ n: draft.paragraphs.length, at: 0, label: pending });
+      pending = null;
+      for (const s of starts) draft.pages.push({ n: draft.paragraphs.length, ...s });
       draft.paragraphs.push(text);
     }
   }
@@ -160,6 +218,23 @@ async function importPdf(data: ArrayBuffer, name: string): Promise<Book> {
 
 const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
+/** Works out printed page numbers from the ones at the top or bottom of pages, which run a fixed distance from the file's own count. */
+function pageLabels(ends: Set<Line>): (page: number) => string {
+  const shifts = new Map<number, Set<number>>();
+  const roman = new Map<number, string>();
+  for (const l of ends) {
+    if (/^[ivxl]+$/i.test(l.text)) roman.set(l.page, l.text);
+    const found = /^(\d{1,4})(?=\s|$)|(?<=^|\s)(\d{1,4})$/.exec(l.text);
+    if (!found) continue;
+    const shift = l.page - Number(found[1] ?? found[2]);
+    if (!shifts.has(shift)) shifts.set(shift, new Set());
+    shifts.get(shift)!.add(l.page);
+  }
+  const [best] = [...shifts].sort((a, b) => b[1].size - a[1].size);
+  if (!best || best[1].size < 3) return String;
+  return (page) => (page > best[0] ? String(page - best[0]) : roman.get(page) ?? '');
+}
+
 /** Rebuilds paragraphs and chapters from positioned lines of text. */
 export function linesToChapters(input: Line[], name: string): DraftChapter[] {
   let lines = input.map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text);
@@ -176,6 +251,7 @@ export function linesToChapters(input: Line[], name: string): DraftChapter[] {
       edges.set(key(l), (edges.get(key(l)) ?? 0) + 1);
     }
   }
+  const label = pageLabels(ends);
   const size = median(lines.map((l) => l.size));
   lines = lines.filter((l) => {
     if (!ends.has(l) || l.text.length > 80 || l.size > size * 1.2) return true;
@@ -187,7 +263,8 @@ export function linesToChapters(input: Line[], name: string): DraftChapter[] {
   const gaps = lines.slice(1).flatMap((l, i) => (l.page === lines[i].page && lines[i].y > l.y ? [lines[i].y - l.y] : []));
   const leading = median(gaps) || size * 1.3;
 
-  const drafts: DraftChapter[] = [{ title: name, paragraphs: [] }];
+  const drafts: DraftChapter[] = [{ title: name, paragraphs: [], pages: [] }];
+  let page = 0;
   let text = '';
   let heading = '';
   const flush = () => {
@@ -203,13 +280,18 @@ export function linesToChapters(input: Line[], name: string): DraftChapter[] {
       heading = heading ? `${heading} ${l.text}` : l.text;
     } else {
       if (heading) {
-        drafts.push({ title: heading, paragraphs: [] });
+        drafts.push({ title: heading, paragraphs: [], pages: [] });
         heading = '';
       }
       const indented = l.x > left + size * 0.8;
       const spaced = prev !== null && prev.page === l.page && prev.y - l.y > leading * 1.35;
       const endedShort = prev !== null && prev.right < right - size * 3 && /[.!?"'”’।:]$/.test(prev.text);
       if (indented || spaced || endedShort) flush();
+      if (l.page !== page) {
+        page = l.page;
+        const draft = drafts.at(-1)!;
+        draft.pages!.push({ n: draft.paragraphs.length, at: text ? text.length + (/\p{Ll}-$/u.test(text) ? -1 : 1) : 0, label: label(page) });
+      }
       text = /\p{Ll}-$/u.test(text) && /^\p{Ll}/u.test(l.text) ? text.slice(0, -1) + l.text : text ? `${text} ${l.text}` : l.text;
     }
     prev = l;

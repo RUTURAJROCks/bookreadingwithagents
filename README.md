@@ -7,9 +7,11 @@ It opens on the paragraph where you stopped. You can read, listen, switch langua
 ## What works now
 
 - **Your own book.** Open an EPUB, a PDF with selectable text, or a text file. It is read in the browser and stays on your device.
-- **Listen.** The book is read aloud with the current paragraph highlighted.
+- **The book's own pages.** A PDF keeps its pages and printed numbers, and so does an EPUB that marks them. Other files get full pages of a standard length. Read a single page, or two facing pages like an open book on a wide screen. A page that does not fit the screen scrolls.
+- **Listen.** The book is read aloud with the current paragraph highlighted. The page turns at the word where the voice crosses over, even mid-paragraph.
+- **Backgrounds.** Snow, spring petals, rain, autumn leaves or a night sky, behind the book and, if you like, drifting faintly over the page.
 - **Change language** in the middle of a page: English, Hindi, Marathi, Tamil, Telugu or Gujarati. Narration carries on from the same paragraph.
-- **Talk about the book.** Tap the mic and the app draws a "Read till here" line. Confirm it or move it, and only then does the mic open.
+- **Talk about the book.** Tap the mic and the app draws a "Read till here" line. Confirm it or move it, and only then does the mic open. It knows which chapters you have finished, so you can ask for a summary of one.
 
 Planned next: a spoken question at the end of a chapter, comics for key scenes, and sourced links to the real world.
 
@@ -27,7 +29,7 @@ A well-known book can still be recognised from its text, which is why step 3 exi
 | Job | Model |
 |---|---|
 | Translate the book, keeping names consistent | `sarvam-105b` |
-| Read aloud | `bulbul:v4-flash` |
+| Read aloud, in one voice | `bulbul:v3` |
 | Hear your question, in mixed languages | `saaras:v4` |
 | Talk about the book | `sarvam-105b-conversations` |
 | Check answers for spoilers | `sarvam-prism` |

@@ -1,5 +1,5 @@
 import { createStore, get, set } from 'idb-keyval';
-import type { Book } from './book';
+import { withPages, type Book } from './book';
 import type { Lang } from './languages';
 import type { Turn } from './gate';
 
@@ -28,16 +28,26 @@ export interface Shelf {
   books: { id: string; title: string }[];
 }
 
+export interface SceneChoice {
+  name: string;
+  /** Whether the snow or petals also drift across the page. */
+  over: boolean;
+}
+
 export interface Progress {
   place: number;
   lang: Lang;
   turns: Turn[];
+  page?: number;
 }
 
 export const saved = {
   shelf: () => read<Shelf>('shelf'),
   setShelf: (s: Shelf) => write('shelf', s),
-  book: (id: string) => read<Book>(`book:${id}`),
+  book: async (id: string) => {
+    const book = await read<Book>(`book:${id}`);
+    return book && withPages(book);
+  },
   setBook: (b: Book) => write(`book:${b.id}`, b),
   progress: (id: string) => read<Progress>(`progress:${id}`),
   setProgress: (id: string, p: Progress) => write(`progress:${id}`, p),
@@ -47,6 +57,11 @@ export const saved = {
   setGlossary: (id: string, lang: Lang, g: Record<string, string>) => write(`names:${id}:${lang}`, g),
   audio: (key: string) => read<Blob>(`audio:${key}`),
   setAudio: (key: string, blob: Blob) => write(`audio:${key}`, blob),
-  textSize: () => read<number>('text-size'),
-  setTextSize: (n: number) => write('text-size', n),
+  /** Missing means the text is sized to fit the page. */
+  textSize: () => read<number>('page-text-size'),
+  setTextSize: (n: number | undefined) => write('page-text-size', n),
+  scene: () => read<SceneChoice>('scene'),
+  layout: () => read<'single' | 'double'>('layout'),
+  setLayout: (l: 'single' | 'double') => write('layout', l),
+  setScene: (s: SceneChoice) => write('scene', s),
 };
