@@ -14,6 +14,7 @@ import { saved, type SceneChoice, type Shelf } from '@/lib/store';
 import { ContentsDrawer, LanguageMenu, SceneMenu } from './Drawers';
 import { Close, Landscape, List, Mic, OnePage, Pause, Play, TwoPages } from './icons';
 import { Falling, Scenery, sceneOf } from './Scene';
+import { QuestionPanel } from './QuestionPanel';
 import { TalkPanel } from './TalkPanel';
 import { LARGEST, SMALLEST, useBookPage, type Want } from './useBookPage';
 
@@ -38,7 +39,10 @@ export function Reader() {
   const [status, setStatus] = useState<'stopped' | 'loading' | 'playing'>('stopped');
   const [open, setOpen] = useState<'contents' | 'languages' | 'scenes' | null>(null);
   /** 'mark' shows the "Read till here" line. 'talk' is only reachable by confirming it. */
-  const [mode, setMode] = useState<'read' | 'mark' | 'talk'>('read');
+  const [mode, setMode] = useState<'read' | 'mark' | 'talk' | 'question'>('read');
+  /** The chapter being asked about, and the paragraph that answers it, highlighted until the page turns. */
+  const [asked, setAsked] = useState(0);
+  const [found, setFound] = useState<number | null>(null);
   const [mark, setMark] = useState(0);
   const [notice, setNotice] = useState('');
 
@@ -76,6 +80,7 @@ export function Reader() {
         waiting: translation === undefined,
         begins: from === 0,
         ends: to === source.length,
+        finishes: to === source.length ? book.chapters.findIndex((c) => c.end - 1 === n) : -1,
         title: from === 0 ? book.chapters.find((c) => c.start === n)?.title : undefined,
       };
     });
@@ -197,6 +202,7 @@ export function Reader() {
       const shownPages = leaves.filter((p) => p !== null);
       const to = by > 0 ? shownPages.at(-1)! + 1 : shownPages[0] - 1;
       if (to < 0 || to >= book.pages.length) return;
+      setFound(null);
       goTo(to, by < 0 && scrollFirst ? 'end' : null);
       if (mode === 'read') {
         const on = slicesOf(book, to);
@@ -304,7 +310,7 @@ export function Reader() {
   const onTap = (e: MouseEvent) => {
     e.stopPropagation();
     if (window.getSelection()?.toString()) return;
-    if (mode === 'talk') return closeTalk();
+    if (mode === 'talk' || mode === 'question') return closeTalk();
     const n = Number((e.target as HTMLElement).closest<HTMLElement>('[data-n]')?.dataset.n ?? NaN);
     if (mode === 'mark') {
       // A tap on a paragraph moves the line. A tap beside the text goes back to reading.
@@ -366,7 +372,7 @@ export function Reader() {
         <div key={leaves.join()} ref={flow} className={`spread ${forward ? 'next' : 'back'}`} style={{ fontSize: view.fontSize }} lang={lang}>
           {leaves.map((leaf, side) => (
             <article key={side} className="leaf">
-              {shown.filter((p) => p.page === leaf).map(({ n, from, text, waiting, begins, ends, title }) => (
+              {shown.filter((p) => p.page === leaf).map(({ n, from, text, waiting, begins, ends, finishes, title }) => (
                 <Fragment key={n}>
                   {title && <h2 lang={book.lang}>{title}</h2>}
                   <p
@@ -374,15 +380,33 @@ export function Reader() {
                     data-from={from}
                     lang={waiting ? book.lang : undefined}
                     className={[
-                      reading && speaking === n && 'speaking',
+                      ((reading && speaking === n) || found === n) && 'speaking',
                       waiting && 'waiting',
                       !begins && 'continued',
-                      mode !== 'read' && n === mark && ends && 'mark',
+                      (mode === 'mark' || mode === 'talk') && n === mark && ends && 'mark',
                       mode === 'mark' && n > mark && 'ahead',
                     ].filter(Boolean).join(' ') || undefined}
                   >
                     {text}
                   </p>
+                  {finishes >= 0 && mode === 'read' && (
+                    <button
+                      className="finished"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pause();
+                        player.current!.unlock();
+                        setNotice('');
+                        setFound(null);
+                        // Tapping this says the chapter is finished, so the reader's place moves to its end.
+                        setPlace(n);
+                        setAsked(finishes);
+                        setMode('question');
+                      }}
+                    >
+                      Finished the chapter? Answer one question
+                    </button>
+                  )}
                 </Fragment>
               ))}
               {leaf !== null && <footer>{book.pages[leaf].label}</footer>}
@@ -439,6 +463,21 @@ export function Reader() {
           onMoveMark={() => {
             pause();
             setMode('mark');
+          }}
+          onClose={closeTalk}
+        />
+      )}
+
+      {mode === 'question' && (
+        <QuestionPanel
+          book={book}
+          chapter={asked}
+          lang={lang}
+          player={player.current!}
+          onPassage={(n) => {
+            closeTalk();
+            setFound(n);
+            show(book, n);
           }}
           onClose={closeTalk}
         />

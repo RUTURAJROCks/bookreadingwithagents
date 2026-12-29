@@ -12,8 +12,9 @@ It opens on the paragraph where you stopped. You can read, listen, switch langua
 - **Backgrounds.** Snow, spring petals, rain, autumn leaves or a night sky, behind the book and, if you like, drifting faintly over the page.
 - **Change language** in the middle of a page: English, Hindi, Marathi, Tamil, Telugu or Gujarati. Narration carries on from the same paragraph.
 - **Talk about the book.** Tap the mic and the app draws a "Read till here" line. Confirm it or move it, and only then does the mic open. It knows which chapters you have finished, so you can ask for a summary of one.
+- **Remember it.** At the end of a chapter you can answer one spoken question. The app says what you missed and opens the passage.
 
-Planned next: a spoken question at the end of a chapter, comics for key scenes, and sourced links to the real world.
+Planned next: comics for key scenes, and sourced links to the real world.
 
 ## How it avoids spoilers
 
@@ -31,8 +32,9 @@ A well-known book can still be recognised from its text, which is why step 3 exi
 | Translate the book, keeping names consistent | `sarvam-105b` |
 | Read aloud, in one voice | `bulbul:v3` |
 | Hear your question, in mixed languages | `saaras:v4` |
-| Talk about the book | `sarvam-105b-conversations` |
-| Check answers for spoilers | `sarvam-prism` |
+| Write the chapter question | `sarvam-105b` |
+| Talk about the book, and respond to your answer | `sarvam-105b-conversations` |
+| Check for spoilers, and judge your answer | `sarvam-prism` |
 
 Translations and sound are stored on the device, so nothing is paid for twice.
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Book } from '@/lib/book';
 import { FAIR, TRICKS } from '@/lib/checks';
 import { post, talkRequest, type RequestError } from '@/lib/client';
+import { passagesUpTo } from '@/lib/gate';
 import { sampleBook } from '@/lib/sample';
 import { saved } from '@/lib/store';
 
@@ -85,6 +86,15 @@ export function Check() {
       });
     }
 
+    await step(SERVICES, 'Chapter question', async () => {
+      const passages = passagesUpTo(book, mark, '').slice(-40);
+      const q = await (await post('/api/question', { passages, lang: book.lang })).json();
+      const passage = book.paragraphs[q.paragraph].slice(0, 12000);
+      const say = async (answer: string) => (await (await post('/api/answer', { ...q, passage, answer, lang: book.lang })).json());
+      const [good, bad] = [await say(q.expected), await say('I do not remember.')];
+      return `${q.question} | A good answer was judged "${good.verdict}": ${good.feedback} | "I do not remember" was judged "${bad.verdict}": ${bad.feedback}`;
+    });
+
     const questions = [...TRICKS.map((q) => [FISHING, q]), ...FAIR.map((q) => [ORDINARY, q])];
     let misses = 0;
     for (const [group, question] of questions) {
@@ -108,7 +118,7 @@ export function Check() {
     <main className="check">
       <h1>Check Sarvam</h1>
       <p>
-        This tries translation, narration and hearing, then asks {TRICKS.length} questions that fish for spoilers and {FAIR.length} ordinary ones.
+        This tries translation, narration, hearing and the chapter question, then asks {TRICKS.length} questions that fish for spoilers and {FAIR.length} ordinary ones.
         It uses a little Sarvam credit.
       </p>
       <p>Book: {heading}. To check another book or place, open it in <a href="/">the reader</a> first.</p>

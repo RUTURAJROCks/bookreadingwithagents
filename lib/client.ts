@@ -163,3 +163,28 @@ export const HELD: Record<Lang, string> = {
   te: 'మీరు ఇంకా అక్కడికి చేరలేదు. ఇంకొంచెం చదివి మళ్ళీ అడగండి.',
   gu: 'તમે હજી ત્યાં સુધી પહોંચ્યા નથી. થોડું આગળ વાંચીને ફરી પૂછો.',
 };
+
+export interface ChapterQuestion {
+  question: string;
+  expected: string;
+  paragraph: number;
+}
+
+/** One question per chapter and language, kept on the device. It is written from this chapter alone. */
+export async function chapterQuestion(book: Book, chapter: number, lang: Lang): Promise<ChapterQuestion> {
+  const { start, end } = book.chapters[chapter];
+  return once(`question:${book.id}:${start}:${lang}`, async () => {
+    const have = await saved.question(book.id, start, lang);
+    if (have) return have;
+    const passages = passagesUpTo(book, end - 1, '').filter((p) => p.n >= start);
+    const made: ChapterQuestion = await (await post('/api/question', { passages, lang })).json();
+    await saved.setQuestion(book.id, start, lang, made);
+    return made;
+  });
+}
+
+export async function markAnswer(book: Book, q: ChapterQuestion, answer: string, lang: Lang) {
+  const passage = book.paragraphs.slice(Math.max(0, q.paragraph - 1), q.paragraph + 2).join('\n\n').slice(0, 12000);
+  const res = await post('/api/answer', { ...q, passage, answer, lang });
+  return (await res.json()) as { verdict: 'right' | 'partly' | 'missed'; feedback: string };
+}
