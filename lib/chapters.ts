@@ -31,7 +31,7 @@ function toNumber(word: string | undefined): number | null {
   return i < 0 ? null : i + 1;
 }
 /** Digits of any script sit in runs of ten. */
-function digit(c: string): number {
+export function digit(c: string): number {
   let zero = c.codePointAt(0)!;
   while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)) && c.codePointAt(0)! - zero < 9) zero--;
   return c.codePointAt(0)! - zero;

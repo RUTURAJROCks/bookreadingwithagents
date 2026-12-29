@@ -1,5 +1,6 @@
 import { createStore, get, set } from 'idb-keyval';
 import { withPages, type Book } from './book';
+import type { ChapterQuestion } from './client';
 import type { Lang } from './languages';
 import type { Turn } from './gate';
 
@@ -58,6 +59,8 @@ export const saved = {
   audio: (key: string) => read<Blob>(`audio:${key}`),
   setAudio: (key: string, blob: Blob) => write(`audio:${key}`, blob),
   /** Missing means the text is sized to fit the page. */
+  question: (id: string, start: number, lang: Lang) => read<ChapterQuestion>(`question:${id}:${start}:${lang}`),
+  setQuestion: (id: string, start: number, lang: Lang, q: ChapterQuestion) => write(`question:${id}:${start}:${lang}`, q),
   textSize: () => read<number>('page-text-size'),
   setTextSize: (n: number | undefined) => write('page-text-size', n),
   scene: () => read<SceneChoice>('scene'),

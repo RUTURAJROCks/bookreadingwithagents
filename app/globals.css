@@ -66,6 +66,8 @@ button:disabled { opacity: .4; cursor: default; }
 .leaf h2 + p, .leaf p.continued { text-indent: 0; }
 .leaf p.speaking { background: var(--glow); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .leaf p.waiting { color: var(--quiet); }
+/* Said quietly under the last line of a chapter. It never opens by itself. */
+.leaf .finished { font: 15px/1.4 var(--ui); color: var(--ribbon); align-self: center; margin-top: 1em; }
 .marking .leaf p { cursor: pointer; }
 .marking .leaf p.ahead { opacity: .3; }
 .leaf p.mark::after {
@@ -92,7 +94,7 @@ svg { display: block; flex: none; }
 .panel .asked { color: var(--quiet); }
 .panel > .close { position: absolute; top: 6px; right: clamp(6px, 3vw, 28px); }
 .panel { position: relative; }
-.panel > p:not(.answer), .panel .recording { margin-right: 44px; }
+.panel > p:not(.answer), .panel > .close + p, .panel .recording { margin-right: 44px; }
 .close { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; color: var(--quiet); border-radius: 50%; }
 .close:hover { background: var(--line); }
 .layout { display: inline-flex; }
